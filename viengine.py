@@ -14,8 +14,37 @@ from viengine_js import EventTarget, JSEvent, JavaScriptEngine
 from viengine_dom import Document, Element, Node, parse_html
 from local_cache import LocalCache
 from viengine_css import CSSEngine
+from vi_ssrf import SsrfBlocked, SsrfDnsError, guard_url
 
 css_engine = CSSEngine()
+
+
+class GuardedAdapter(requests.adapters.HTTPAdapter):
+  """SSRF-guard на уровне adapter'а requests.
+
+  requests вызывает adapter.send() на КАЖДЫЙ hop (первый запрос и каждый
+  редирект через Session.resolve_redirects), поэтому достаточно валидировать
+  request.url здесь — и ни один редирект не обходит проверку.
+  allow_local=True разрешает только собственный bridge-сервер ViBrow
+  на 127.0.0.1:8765, больше ничего внутреннего не проходит.
+  """
+
+  def __init__(self, *args, allow_local=False, **kwargs):
+    super().__init__(*args, **kwargs)
+    self.allow_local = allow_local
+
+  def send(self, request, **kwargs):
+    guard_url(request.url, allow_local=self.allow_local)
+    return super().send(request, **kwargs)
+
+
+def _make_guarded_session():
+  """Сессия, где каждый исходящий URL (включая редиректы) проходит SSRF-guard."""
+  session = requests.Session()
+  adapter = GuardedAdapter(allow_local=True)
+  session.mount("http://", adapter)
+  session.mount("https://", adapter)
+  return session
 
 try:
   import gif_render
@@ -561,7 +590,7 @@ class SimpleBrowser:
     self.root.title("Vibrow")
     self.root.geometry("800x600")
     self._set_window_icon()
-    self.session = requests.Session()
+    self.session = _make_guarded_session()
     self.session.headers.update({
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
@@ -2125,6 +2154,20 @@ class SimpleBrowser:
       else:
         search_query = url
         url = self._search_api_url(search_query)
+
+    # 🛡️ SSRF-guard: проверяем ДО любого обращения в сеть (и до VIPROXY,
+    # иначе приватный URL улетит на облачный прокси и обойдёт защиту).
+    try:
+      guard_url(url, allow_local=True)
+    except SsrfDnsError:
+      # Домен не существует — это не атака. Как в настоящем браузере:
+      # показываем результаты поиска вместо диалога про SSRF.
+      print(f"🔍 Домен не найден ({url}) — открываю поиск...")
+      self._load_search_cascade(search_query if search_query is not None else url)
+      return
+    except SsrfBlocked as exc:
+      messagebox.showerror("ViBrow — заблокировано", str(exc))
+      return
 
     # 🌟 Если мы на стартовой странице — возвращаем красивый плейсхолдер!
     if url == self.bridge_server.url:
