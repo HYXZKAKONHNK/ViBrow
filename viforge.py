@@ -37,6 +37,8 @@ from tkinter import filedialog, messagebox, ttk
 BASE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE_DIR))
 
+from vi_ssrf import guard_url  # noqa: E402  (после sys.path.insert)
+
 # Интеграция с настоящим движком viengine (если он рядом) -------------------
 try:
     from viengine_dom import Document, parse_html  # noqa
@@ -504,6 +506,7 @@ class ViElectronApp:
 
         def worker():
             try:
+                guard_url(raw)  # 🛡️ SSRF-guard
                 proxies = {}
                 px = self.config["network"].get("proxy")
                 if px:
@@ -1712,6 +1715,7 @@ class ViElectronInWindow:
 
         def worker():
             try:
+                guard_url(url)  # 🛡️ SSRF-guard
                 r = requests.get(url, timeout=self.config["network"]["timeout"],
                                  headers={"User-Agent": self.config["network"]["user_agent"]})
                 r.encoding = r.encoding or "utf-8"
