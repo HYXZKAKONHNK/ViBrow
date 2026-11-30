@@ -23,7 +23,7 @@ ViForge – [упаковщик](viforge.py).
 JavaScript движок браузера ViBrow (viengine) является VMIT (Virtual Machine Interpretive Type) ну или виртуальная машина интерпретируемого типа. 
 
 # Защита
-Есть **защита от SSRF** и всё. Браво 👏👏👏. Ну по крайней мере это хотя-бы нормальная защита, 46 из 46 тестов пройдены (см. файл [тесты SSRF](test_ssrf.py).  
+Есть **защита от SSRF** и всё. Браво 👏👏👏. Ну по крайней мере это хотя-бы нормальная защита, 46 из 46 тестов пройдены (см. файл [тесты SSRF](test_ssrf.py) ).  
 
 # ViBrow
 A lightweight, custom web browser written in pure Python and Zig, created for for low-resource microcomputers (Raspberry Pi, Orange Pi, old smartphone and other older hardware). 
