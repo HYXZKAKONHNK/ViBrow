@@ -6,10 +6,9 @@ Ozon, Wildberries, Google Maps, БЦК банк, YouTube
 Kaspi KZ, Habr, Reddit, Wikipedia, Google
 
 ## Поддерживает:
-CSS 2.1, ECMAScript2015 HTML 4.0
+CSS 3, ECMAScript2016 (некоторые функции ES2020), HTML 4.01, NaN Boxing, BVMIT (Bytecode Virtual Machine Interprinting Type), Inline Caching
 
 ## В будущем (декабрь, январь, февраль):
-Inline Caching
 Hidden Classes
 String Interning
 ROP-строки
@@ -17,4 +16,4 @@ Arena / Bump Allocator
 Generational GC
 Computed Goto
 Tail-Call Dispatch
-Поддержка ES2016
+Поддержка ES2018
