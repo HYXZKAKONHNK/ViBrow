@@ -89,7 +89,9 @@ pub const Instruction = struct {
 
     /// Индекс строки/функции, argc или адрес перехода.
     pub fn idx(self: Instruction) usize {
-        return self.a;
+        // Zig 0.17: на 32-bit целях (armv7/armv6) usize != u64 —
+        // нужен явный @intCast (на x64 это no-op).
+        return @intCast(self.a);
     }
 
     /// Глубина скоуп-цепочки для LOAD/STORE_LOCAL.
@@ -112,11 +114,13 @@ pub const FunctionProto = struct {
 };
 
 /// Полный скомпилированный образ программы.
+/// (Zig 0.17: поля — const-срезы: образ только читается, это заодно
+/// позволяет конструировать его из временных литералов вроде &[_]T{}.)
 pub const ProgramImage = struct {
-    main_code: []Instruction,
+    main_code: []const Instruction,
     main_locals: u16, // размер глобального фрейма
-    funcs: []FunctionProto,
-    strings: [][]const u8, // таблица интернированных строк (индекс → текст)
+    funcs: []const FunctionProto,
+    strings: []const []const u8, // таблица интернированных строк (индекс → текст)
 };
 
 pub const CompileError = error{ CompileError, OutOfMemory };
@@ -129,7 +133,7 @@ const StringTable = struct {
 
     fn init(alloc: std.mem.Allocator) StringTable {
         return .{
-            .list = std.ArrayList([]const u8).init(alloc),
+            .list = .empty,
             .map = std.StringHashMap(usize).init(alloc),
         };
     }
@@ -139,7 +143,7 @@ const StringTable = struct {
         if (self.map.get(text)) |idx| return idx;
         const duped = try alloc.dupe(u8, text);
         const idx = self.list.items.len;
-        try self.list.append(duped);
+        try self.list.append(alloc, duped);
         try self.map.put(duped, idx);
         return idx;
     }
@@ -174,30 +178,28 @@ const Compiler = struct {
     funcs: std.ArrayList(FunctionProto),
     function_depth: u16, // на какой глубине функций мы сейчас компилируем
     local_counter: u16,  // следующий свободный слот текущего ФРЕЙМА
-    func_slot_base: u16 = 0, // base-счётчик функции (для local_count)
+    local_peak: u16 = 0, // high-watermark local_counter за жизнь фрейма
 
     fn init(alloc: std.mem.Allocator) Compiler {
         var c = Compiler{
             .alloc = alloc,
-            .code = std.ArrayList(Instruction).init(alloc),
+            .code = .empty,
             .strings = StringTable.init(alloc),
-            .scopes = std.ArrayList(Scope).init(alloc),
-            .funcs = std.ArrayList(FunctionProto).init(alloc),
+            .scopes = .empty,
+            .funcs = .empty,
             .function_depth = 0,
             .local_counter = 0,
         };
         // Глобальный scope — как функция (var оседает здесь)
-        c.scopes.append(.{
-            .vars = std.ArrayList(VarEntry).init(alloc),
+        c.scopes.append(alloc, .{
+            .vars = .empty,
             .is_function_scope = true,
         }) catch unreachable;
         return c;
     }
 
-    fn emit(self: *Compiler, inst: Instruction) CompileError!usize {
-        const addr = self.code.items.len;
-        try self.code.append(inst);
-        return addr;
+    fn emit(self: *Compiler, inst: Instruction) CompileError!void {
+        try self.code.append(self.alloc, inst);
     }
 
     fn currentCodeLen(self: *const Compiler) usize {
@@ -215,17 +217,15 @@ const Compiler = struct {
         return 0;
     }
 
-    /// Сколько слотов занято в текущем фрейме (для FunctionProto.local_count).
+    /// Сколько слотов занято в текущем фрейме (для FunctionProto.local_count
+    /// и main_locals). Это high-watermark счётчика слотов: он включает
+    /// объявленные переменные, ВРЕМЕННЫЕ слоты (member-assign) и let из
+    /// блоков, чей счётчик откатился при выходе из { }. Раньше здесь
+    /// сканировались только vars-записи живых скоупов — временные слоты
+    /// и слоты закрытых блоков не учитывались, фрейм выходил слишком
+    /// маленьким и STORE_LOCAL падал с error.InvalidProgram (NaN на входе).
     fn frameSlotsUsed(self: *const Compiler) u16 {
-        const top = self.frameTopScopeIdx();
-        var max_slot: u16 = 0;
-        var i = top;
-        while (i < self.scopes.items.len) : (i += 1) {
-            for (self.scopes.items[i].vars.items) |v| {
-                if (v.slot + 1 > max_slot) max_slot = v.slot + 1;
-            }
-        }
-        return max_slot;
+        return self.local_peak;
     }
 
     fn patchJump(self: *Compiler, addr: usize, target: usize) void {
@@ -233,8 +233,8 @@ const Compiler = struct {
     }
 
     fn pushScope(self: *Compiler, is_function_scope: bool) CompileError!void {
-        try self.scopes.append(.{
-            .vars = std.ArrayList(VarEntry).init(self.alloc),
+        try self.scopes.append(self.alloc, .{
+            .vars = .empty,
             .is_function_scope = is_function_scope,
         });
     }
@@ -259,6 +259,7 @@ const Compiler = struct {
         const slot: u16 = if (target_idx == self.scopes.items.len - 1) blk: {
             const s = self.local_counter;
             self.local_counter += 1;
+            if (self.local_counter > self.local_peak) self.local_peak = self.local_counter;
             self.scopes.items[target_idx].slots_count += 1;
             break :blk s;
         } else if (target_idx >= frame_top) blk: {
@@ -272,13 +273,14 @@ const Compiler = struct {
                 }
             }
             self.local_counter = max_slot + 1;
+            if (self.local_counter > self.local_peak) self.local_peak = self.local_counter;
             self.scopes.items[target_idx].slots_count += 1;
             break :blk max_slot;
-        } else blk: {
+        } else {
             unreachable; // frame_top всегда функциональный — var найдёт его
         };
         const duped_name = try self.alloc.dupe(u8, name);
-        try self.scopes.items[target_idx].vars.append(.{ .name = duped_name, .slot = slot, .is_const = is_const });
+        try self.scopes.items[target_idx].vars.append(self.alloc, .{ .name = duped_name, .slot = slot, .is_const = is_const });
         return slot;
     }
 
@@ -363,10 +365,14 @@ const Compiler = struct {
 
     fn compileIf(self: *Compiler, ifs: *parser.IfStmt) CompileError!void {
         try self.compileExpr(ifs.condition);
-        const jmp_false = try self.emit(.{ .opcode = .JMP_IF_FALSE, .a = 0 });
+        // Адрес прыжка известен ДО emit (Zig 0.17: emit возвращает void —
+        // не-void результат statement-выражения использовать нельзя).
+        const jmp_false = self.currentCodeLen();
+        try self.emit(.{ .opcode = .JMP_IF_FALSE, .a = 0 });
         try self.compileStmt(ifs.consequent);
         if (ifs.alternate) |alt| {
-            const jmp_end = try self.emit(.{ .opcode = .JMP, .a = 0 });
+            const jmp_end = self.currentCodeLen();
+            try self.emit(.{ .opcode = .JMP, .a = 0 });
             const else_start = self.currentCodeLen();
             self.patchJump(jmp_false, else_start);
             try self.compileStmt(alt);
@@ -383,15 +389,17 @@ const Compiler = struct {
         const outer_code = self.code;
         const outer_scopes = self.scopes;
         const outer_counter = self.local_counter;
+        const outer_peak = self.local_peak;
 
-        self.code = std.ArrayList(Instruction).init(self.alloc);
-        var new_scopes = std.ArrayList(Scope).init(self.alloc);
-        try new_scopes.append(.{
-            .vars = std.ArrayList(VarEntry).init(self.alloc),
+        self.code = .empty;
+        var new_scopes: std.ArrayList(Scope) = .empty;
+        try new_scopes.append(self.alloc, .{
+            .vars = .empty,
             .is_function_scope = true,
         });
         self.scopes = new_scopes;
         self.local_counter = 0;
+        self.local_peak = 0; // новый фрейм — свой high-watermark
         self.function_depth += 1;
         defer self.function_depth -= 1;
 
@@ -406,7 +414,7 @@ const Compiler = struct {
         try self.emit(.{ .opcode = .RET_UNDEF }); // неявный return undefined
 
         const proto_index = self.funcs.items.len;
-        try self.funcs.append(.{
+        try self.funcs.append(self.alloc, .{
             .code = try self.code.toOwnedSlice(self.alloc),
             .arity = @intCast(f.params.items.len),
             .local_count = self.frameSlotsUsed(),
@@ -416,6 +424,7 @@ const Compiler = struct {
         self.code = outer_code;
         self.scopes = outer_scopes;
         self.local_counter = outer_counter;
+        self.local_peak = outer_peak;
 
         try self.emit(.{ .opcode = .PUSH_FUNC, .a = proto_index });
     }
@@ -463,7 +472,8 @@ const Compiler = struct {
                 // a && b: peek a; if falsy →jmp end (a остаётся на стеке)
                 //         else pop a; eval b; end:
                 try self.compileExpr(l.left);
-                const jmp = try self.emit(.{
+                const jmp = self.currentCodeLen();
+                try self.emit(.{
                     .opcode = if (l.is_and) .TEST_AND_KEEP else .TEST_OR_KEEP,
                     .a = 0,
                 });
@@ -500,6 +510,7 @@ const Compiler = struct {
                         try self.compileExpr(a.value);
                         const tmp = self.local_counter;
                         self.local_counter += 1;
+                        if (self.local_counter > self.local_peak) self.local_peak = self.local_counter;
                         self.scopes.items[self.scopes.items.len - 1].slots_count += 1;
                         try self.emit(.{ .opcode = .STORE_LOCAL, .a = 0, .b = tmp });
                         try self.emit(.{ .opcode = .POP });
@@ -561,6 +572,6 @@ pub fn compileProgram(alloc: std.mem.Allocator, prog: *parser.Program) CompileEr
         .main_code = try c.code.toOwnedSlice(alloc),
         .main_locals = c.frameSlotsUsed(),
         .funcs = try c.funcs.toOwnedSlice(alloc),
-        .strings = try c.strings.list.toOwnedSlice(),
+        .strings = try c.strings.list.toOwnedSlice(alloc),
     };
 }
