@@ -90,12 +90,13 @@ pub const VM = struct {
     sp: usize = 0,
 
     // ── frame stack ──
-    frames: [MAX_FRAMES]?*Frame = [_]?*Frame{null} ** MAX_FRAMES,
+    // (Zig 0.17: оператор повтора массива ** удалён — используется @splat)
+    frames: [MAX_FRAMES]?*Frame = @splat(null),
     fp: usize = 0,
     total_slots: usize = 0,
 
     // ── call stack ──
-    calls: [MAX_CALL_STACK]ReturnAddr = [_]ReturnAddr{.{ .ip = 0, .code = &[_]compiler.Instruction{} }} ** MAX_CALL_STACK,
+    calls: [MAX_CALL_STACK]ReturnAddr = @splat(.{ .ip = 0, .code = &[_]compiler.Instruction{} }),
     cp: usize = 0,
 
     // ── heap значений ──
@@ -113,10 +114,10 @@ pub const VM = struct {
             .image = image,
             .stack = try alloc.alloc(js.JsValue, STACK_SIZE),
             .strings = std.StringHashMap(*Str).init(alloc),
-            .str_store = std.ArrayList(*Str).init(alloc),
-            .objs = std.ArrayList(*ObjMap).init(alloc),
-            .closures = std.ArrayList(*Closure).init(alloc),
-            .frames_owned = std.ArrayList(*Frame).init(alloc),
+            .str_store = .empty,
+            .objs = .empty,
+            .closures = .empty,
+            .frames_owned = .empty,
             .globals = std.StringHashMap(js.JsValue).init(alloc),
         };
         errdefer vm.freeHeap();
@@ -136,20 +137,20 @@ pub const VM = struct {
     fn freeHeap(self: *VM) void {
         self.globals.deinit();
         for (self.frames_owned.items) |f| self.freeFrame(f);
-        self.frames_owned.deinit();
+        self.frames_owned.deinit(self.alloc);
         for (self.objs.items) |o| {
             o.deinit();
             self.alloc.destroy(o);
         }
-        self.objs.deinit();
+        self.objs.deinit(self.alloc);
         for (self.closures.items) |c| self.alloc.destroy(c);
-        self.closures.deinit();
+        self.closures.deinit(self.alloc);
         self.strings.deinit();
         for (self.str_store.items) |s| {
             self.alloc.free(s.header.ptr[0..s.header.len]);
             self.alloc.destroy(s);
         }
-        self.str_store.deinit();
+        self.str_store.deinit(self.alloc);
     }
 
     fn freeFrame(self: *VM, f: *Frame) void {
@@ -223,7 +224,7 @@ pub const VM = struct {
             .live = true,
         };
         self.total_slots += n;
-        try self.frames_owned.append(f);
+        try self.frames_owned.append(self.alloc, f);
         return f;
     }
 
@@ -283,7 +284,7 @@ pub const VM = struct {
         errdefer self.alloc.free(duped);
         s.header = .{ .len = duped.len, .ptr = duped.ptr };
         try self.strings.put(duped, s);
-        try self.str_store.append(s);
+        try self.str_store.append(self.alloc, s);
         return s;
     }
 
@@ -317,7 +318,7 @@ pub const VM = struct {
         const map = try self.alloc.create(ObjMap);
         errdefer self.alloc.destroy(map);
         map.* = ObjMap.init(self.alloc);
-        try self.objs.append(map);
+        try self.objs.append(self.alloc, map);
         return js.fromObject(map);
     }
 
@@ -345,7 +346,7 @@ pub const VM = struct {
             .local_count = proto.local_count,
             .name = proto.name,
         };
-        try self.closures.append(c);
+        try self.closures.append(self.alloc, c);
         return js.fromClosure(c);
     }
 
@@ -371,7 +372,7 @@ pub const VM = struct {
         }
     }
 
-    fn toNumberRuntime(self: *VM, v: js.JsValue) f64 {
+    fn toNumberRuntime(_: *VM, v: js.JsValue) f64 {
         switch (js.getTag(v)) {
             .number => return js.getNumber(v),
             .undefined, .js_nan, .object, .closure => return std.math.nan(f64),
@@ -640,7 +641,7 @@ pub const VM = struct {
                     const keyv = try self.pop();
                     const obj = try self.peek(); // obj остаётся на стеке
                     if (!js.isObject(obj) or !js.isString(keyv)) return error.InvalidProgram;
-                    try self.objMap(obj).put(strBytes(keyv), value);
+                    try objMap(obj).put(strBytes(keyv), value);
                 },
                 .GET_PROP => {
                     const keyv = try self.pop();
@@ -652,7 +653,7 @@ pub const VM = struct {
                     const key = strBytes(keyv);
                     switch (js.getTag(obj)) {
                         .object => {
-                            if (self.objMap(obj).get(key)) |v| {
+                            if (objMap(obj).get(key)) |v| {
                                 try self.push(v);
                             } else {
                                 try self.push(js.UNDEFINED);
@@ -698,9 +699,9 @@ pub const VM = struct {
 // ═══════════════════════════════════════════════════════════════
 
 pub fn execute(allocator: std.mem.Allocator, bytecode: []compiler.Instruction) !js.JsValue {
-    var dummy_strings = std.ArrayList([]const u8).init(allocator);
-    defer dummy_strings.deinit();
-    var image = compiler.ProgramImage{
+    var dummy_strings: std.ArrayList([]const u8) = .empty;
+    defer dummy_strings.deinit(allocator);
+    const image = compiler.ProgramImage{
         .main_code = bytecode,
         .main_locals = 0,
         .funcs = &[_]compiler.FunctionProto{},
