@@ -80,13 +80,13 @@ pub const Expr = union(enum) {
             .call => |c| {
                 c.callee.destroy(allocator);
                 for (c.args.items) |*arg| arg.destroy(allocator);
-                c.args.deinit();
+                c.args.deinit(allocator);
                 allocator.destroy(c);
             },
             .func => |f| {
                 allocator.free(f.name);
                 for (f.params.items) |p| allocator.free(p);
-                f.params.deinit();
+                f.params.deinit(allocator);
                 f.body.destroy(allocator);
                 allocator.destroy(f.body);
                 allocator.destroy(f);
@@ -94,11 +94,11 @@ pub const Expr = union(enum) {
             .object => |o| {
                 for (o.entries.items) |e| {
                     allocator.free(e.key);
-                    var v = e.value;
+                    const v = e.value;
                     v.destroy(allocator);
                     allocator.destroy(v);
                 }
-                o.entries.deinit();
+                o.entries.deinit(allocator);
                 allocator.destroy(o);
             },
         }
@@ -198,7 +198,7 @@ pub const Stmt = union(enum) {
                 f.body.destroy(allocator);
                 allocator.destroy(f.body);
                 for (f.params.items) |p| allocator.free(p);
-                f.params.deinit();
+                f.params.deinit(allocator);
                 allocator.free(f.name);
                 allocator.destroy(f);
             },
@@ -223,7 +223,7 @@ pub const BlockStmt = struct {
 
     pub fn destroy(self: *BlockStmt, allocator: std.mem.Allocator) void {
         for (self.stmts.items) |s| s.destroy(allocator);
-        self.stmts.deinit();
+        self.stmts.deinit(allocator);
     }
 };
 
@@ -309,10 +309,10 @@ pub const Parser = struct {
     // ───────── Программа ─────────
 
     fn parseProgramInner(self: *Parser) ParseErr!*Program {
-        var body = std.ArrayList(*Stmt).init(self.allocator);
+        var body: std.ArrayList(*Stmt) = .empty;
         while (self.peek().type != .eof) {
             const s = try self.parseStatement();
-            try body.append(s);
+            try body.append(self.allocator, s);
         }
         const prog = try self.allocator.create(Program);
         prog.* = .{ .body = .{ .stmts = body } };
@@ -381,11 +381,15 @@ pub const Parser = struct {
             value_opt.* = .undefined_lit;
         }
         self.eatSemicolon();
-        st.* = .{ .decl = .{
+        // Zig 0.17: анонимный литерал больше не коэрцируется в *DeclStmt —
+        // создаём в heap (destroy() в Stmt.destroy освобождает именно его).
+        const d = try self.allocator.create(DeclStmt);
+        d.* = .{
             .kind = kind,
             .name = name,
             .value_opt = value_opt,
-        } };
+        };
+        st.* = .{ .decl = d };
         return st;
     }
 
@@ -408,21 +412,24 @@ pub const Parser = struct {
             _ = self.consume();
             alt = try self.parseStatement();
         }
-        st.* = .{ .if_stmt = .{
+        // Zig 0.17: аналогично decl — heap вместо coerce-литерала в *IfStmt.
+        const ifs = try self.allocator.create(IfStmt);
+        ifs.* = .{
             .condition = cond,
             .consequent = cons,
             .alternate = alt,
-        } };
+        };
+        st.* = .{ .if_stmt = ifs };
         return st;
     }
 
     fn parseBlock(self: *Parser) ParseErr!*BlockStmt {
         try self.expect(.left_brace);
-        var stmts = std.ArrayList(*Stmt).init(self.allocator);
+        var stmts: std.ArrayList(*Stmt) = .empty;
         while (self.peek().type != .right_brace) {
             if (self.peek().type == .eof) return error.ParseError;
             const s = try self.parseStatement();
-            try stmts.append(s);
+            try stmts.append(self.allocator, s);
         }
         try self.expect(.right_brace);
         const blk = try self.allocator.create(BlockStmt);
@@ -438,12 +445,12 @@ pub const Parser = struct {
             name = try self.allocator.dupe(u8, self.consume().value);
         }
         try self.expect(.left_paren);
-        var params = std.ArrayList([]const u8).init(self.allocator);
+        var params: std.ArrayList([]const u8) = .empty;
         while (self.peek().type != .right_paren) {
             if (self.peek().type == .eof) return error.ParseError;
             const pt = self.consume();
             if (pt.type != .identifier) return error.ParseError;
-            try params.append(try self.allocator.dupe(u8, pt.value));
+            try params.append(self.allocator, try self.allocator.dupe(u8, pt.value));
             if (self.peek().type == .comma) _ = self.consume();
         }
         try self.expect(.right_paren);
@@ -518,11 +525,11 @@ pub const Parser = struct {
             switch (self.peek().type) {
                 .left_paren => {
                     _ = self.consume();
-                    var args = std.ArrayList(*Expr).init(self.allocator);
+                    var args: std.ArrayList(*Expr) = .empty;
                     while (self.peek().type != .right_paren) {
                         if (self.peek().type == .eof) return error.ParseError;
                         const a = try self.parseExpression(0);
-                        try args.append(a);
+                        try args.append(self.allocator, a);
                         if (self.peek().type == .comma) _ = self.consume();
                     }
                     _ = self.consume(); // ')'
@@ -637,7 +644,7 @@ pub const Parser = struct {
             },
             .left_brace => {
                 // Литерал объекта { a: 1, "b": 2, if: 3 }
-                var entries = std.ArrayList(ObjectEntry).init(self.allocator);
+                var entries: std.ArrayList(ObjectEntry) = .empty;
                 while (self.peek().type != .right_brace) {
                     if (self.peek().type == .eof) return error.ParseError;
                     const kt = self.consume();
@@ -651,7 +658,7 @@ pub const Parser = struct {
                     }
                     // Ключ должен быть продублирован: он указывает в исходник токенов,
                     // а токены живут только до конца компиляции — дупим.
-                    try entries.append(.{ .key = try self.allocator.dupe(u8, key), .value = blk_val: {
+                    try entries.append(self.allocator, .{ .key = try self.allocator.dupe(u8, key), .value = blk_val: {
                         try self.expect(.colon);
                         break :blk_val try self.parseExpression(0);
                     } });
