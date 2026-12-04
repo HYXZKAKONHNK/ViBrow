@@ -110,20 +110,25 @@ fn isQNaN(v: JsValue) bool {
 pub fn getTag(v: JsValue) Tag {
     // Обычные числа и ±Infinity не лежат в NaN-пространстве
     if (!isQNaN(v)) return .number;
-    // Извлекаем тег из битов 51-48
+    // Поле тега (биты 51-48) пересекается с маркером QNAN (бит 51 = 1,
+    // см. QNAN = 0x7FF8_...), поэтому в ХРАНИМОМ значении тег всегда
+    // выглядит как (8 | tag): undefined=9, null=10, …, closure=8.
+    // Раньше здесь читался «сырой» тег и всё, кроме числового 0,
+    // проваливалось в else → .js_nan (объекты/строки/замыкания в VM
+    // не опознавались). Декодируем обратно по карте 8|tag.
     const tag_bits: u4 = @truncate((v & TAG_MASK) >> TAG_SHIFT);
-    // Тег 0 — "сырой" машинный NaN (например, результат 0/0 без нормализации),
-    // 8-15 зарезервированы. Мусор трактуем как js_nan, не паникуем.
+    // Тег 0 не может встретиться (это «сырой» машинный NaN без метки);
+    // 8-15 — единственная область, куда попадают валидные 8|tag.
     return switch (tag_bits) {
-        1 => .undefined,
-        2 => .null,
-        3 => .boolean_false,
-        4 => .boolean_true,
-        5 => .js_nan,
-        6 => .object,
-        7 => .string,
-        8 => .closure,
-        else => .js_nan,
+        8 => .closure, // 8|8
+        9 => .undefined, // 8|1
+        10 => .null, // 8|2
+        11 => .boolean_false, // 8|3
+        12 => .boolean_true, // 8|4
+        13 => .js_nan, // 8|5
+        14 => .object, // 8|6
+        15 => .string, // 8|7
+        else => .js_nan, // мусорное поле тега — не паникуем
     };
 }
 
@@ -166,7 +171,9 @@ pub fn isClosure(v: JsValue) bool {
 pub fn getClosurePtr(v: JsValue) *anyopaque {
     std.debug.assert(isClosure(v));
     const addr = v & PAYLOAD_MASK;
-    return @as(*anyopaque, @ptrFromInt(addr));
+    // @truncate: на 32-bit целях usize короче u64; адрес указателя
+    // в 32-bit системе занимает младшие 32 бита, старшие всегда 0.
+    return @as(*anyopaque, @ptrFromInt(@as(usize, @truncate(addr))));
 }
 
 /// Является ли значение null или undefined? (для == в JS)
@@ -195,14 +202,14 @@ pub fn getBool(v: JsValue) bool {
 pub fn getObjectPtr(v: JsValue) *anyopaque {
     std.debug.assert(isObject(v));
     const addr = v & PAYLOAD_MASK;
-    return @as(*anyopaque, @ptrFromInt(addr));
+    return @as(*anyopaque, @ptrFromInt(@as(usize, @truncate(addr))));
 }
 
 /// Получить указатель на строку
 pub fn getStringPtr(v: JsValue) *anyopaque {
     std.debug.assert(isString(v));
     const addr = v & PAYLOAD_MASK;
-    return @as(*anyopaque, @ptrFromInt(addr));
+    return @as(*anyopaque, @ptrFromInt(@as(usize, @truncate(addr))));
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -219,17 +226,19 @@ pub const StrHeader = struct {
 };
 
 /// Собрать inline-строку (len ≤ 5) из текста. null — если не влезают.
+/// ОТКЛЮЧЕНО (см. isInline): биты длины 47-45 пересекаются с битами
+/// 48-битного указателя, поэтому такая строка неотличима от boxed.
 pub fn inlineString(text: []const u8) ?JsValue {
-    if (text.len == 0 or text.len > 5) return null;
-    var payload: u64 = @as(u64, text.len) << 45;
-    for (text, 0..) |ch, k| {
-        payload |= @as(u64, ch) << @intCast(k * 8);
-    }
-    return QNAN | (@as(u64, @intFromEnum(Tag.string)) << TAG_SHIFT) | payload;
+    _ = text;
+    return null;
 }
 
 fn isInline(v: JsValue) bool {
-    return (v >> 45) & 7 != 0; // длина в битах 47-45 ненулевая → inline
+    // Все строки в VM — boxed (vm.intern → StrHeader): определение inline
+    // по битам 47-45 ненадёжно (адреса ≥ 2^45 реальны на Linux/macOS),
+    // поэтому всегда считаем строку boxed и идём в rawStrBytes.
+    _ = v;
+    return false;
 }
 
 pub fn strLen(v: JsValue) usize {
@@ -248,7 +257,7 @@ pub fn strBytes(v: JsValue) []const u8 {
 
 fn rawStrBytes(v: JsValue) []const u8 {
     const addr = v & PAYLOAD_MASK;
-    const h: *const StrHeader = @ptrCast(@alignCast(@as(*anyopaque, @ptrFromInt(addr))));
+    const h: *const StrHeader = @ptrCast(@alignCast(@as(*anyopaque, @ptrFromInt(@as(usize, @truncate(addr))))));
     return h.ptr[0..h.len];
 }
 
