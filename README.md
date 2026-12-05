@@ -20,7 +20,7 @@ Tkinter, socket, ssl, threading, urllib,
 ViForge – [упаковщик](viforge.py).  
 Запуск как собранное приложение: python viforge.py --production.  
 Запуск как Studio (IDE): python viforge.py.  
-JavaScript движок браузера ViBrow (viengine) является VMIT (Virtual Machine Interpretive Type) ну или виртуальная машина интерпретируемого типа. 
+JavaScript движок браузера ViBrow (viengine) является BVMIT (Bytecode Virtual Machine Interpretive Type) ну или виртуальная машина интерпретируемого типа. 
 
 # Защита
 Есть **защита от SSRF** и всё. Браво 👏👏👏. Ну по крайней мере это хотя-бы нормальная защита, 46 из 46 тестов пройдены (см. файл [тесты SSRF](test_ssrf.py) ).  
