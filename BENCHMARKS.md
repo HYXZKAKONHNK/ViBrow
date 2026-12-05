@@ -6,7 +6,10 @@ Ozon, Wildberries, Google Maps, БЦК банк, YouTube
 Kaspi KZ, Habr, Reddit, Wikipedia, Google
 
 ## Поддерживает:
-CSS 3, ECMAScript2016 (некоторые функции ES2020), HTML 4.01, NaN Boxing, BVMIT (Bytecode Virtual Machine Interprinting Type), Inline Caching
+CSS 3, ECMAScript2016 (некоторые функции ES2020), HTML 4.01
+
+## Особенности движка:
+NaN Boxing, BVMIT (Bytecode Virtual Machine Interprinting Type), Inline Caching, гибридный рендерер (OpenGL ES 3.1 + Tkinter, где есть GPU стоит OpenGL, где нет – Tkinter)
 
 ## В будущем (декабрь, январь, февраль):
 Hidden Classes  
