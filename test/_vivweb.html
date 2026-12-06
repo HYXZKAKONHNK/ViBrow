@@ -1,0 +1,1537 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Виви - ИИ</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #1a1a2e, #16213e, #0f3460);
+            color: #e0e0e0;
+            display: flex;
+            gap: 1rem;
+            min-height: 100vh;
+            padding: 1rem;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        #snow-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none; /* Чтобы снег не мешал нажимать на кнопки */
+            z-index: 9999; /* Поверх всех элементов */
+            overflow: hidden;
+        }
+
+        .snowflake {
+            position: absolute;
+            top: -10px;
+            color: white;
+            user-select: none;
+            cursor: default;
+            /* Мягкое свечение для снежинок */
+            text-shadow: 0 0 5px rgba(255, 255, 255, 0.8);
+            will-change: transform;
+            animation: fall linear forwards;
+    }
+
+        @keyframes fall {
+        to {
+        transform: translateY(110vh) rotate(360deg);
+        }
+    }
+        
+        .sidebar {
+            width: 380px;
+            background-color: #1a1a2e;
+            border-radius: 1.5rem;
+            padding: 1.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            overflow-y: auto;
+            flex-shrink: 0;
+        }
+        
+        .sidebar-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+        }
+        
+        .sidebar-title {
+            font-size: 1.35rem;
+            font-weight: 700;
+            color: #e94560;
+            letter-spacing: 0.05em;
+        }
+        
+        .sidebar-button {
+            background: none;
+            border: none;
+            color: #e0e0e0;
+            cursor: pointer;
+            font-size: 1.2rem;
+            transition: color 0.3s ease;
+            padding: 0.3rem;
+        }
+        
+        .sidebar-button:hover {
+            color: #e94560;
+        }
+        
+        .new-chat-button {
+            background-color: #e94560;
+            color: white;
+            border: none;
+            border-radius: 0.8rem;
+            padding: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            width: 100%;
+            transition: background-color 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+        
+        .new-chat-button:hover {
+            background-color: #b7384d;
+        }
+        
+        .chat-list {
+            flex-grow: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+        
+        .chat-item {
+            background-color: #2a2a4a;
+            border-radius: 0.8rem;
+            padding: 1.15rem;
+            cursor: pointer;
+            transition: background-color 0.3s ease, border-color 0.3s ease;
+            border: 1px solid transparent;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 0.5rem;
+        }
+        
+        .chat-item:hover {
+            background-color: #16213e;
+            border-color: #e94560;
+        }
+        
+        .chat-item.active {
+            background-color: #0f3460;
+            border-color: #e94560;
+        }
+        
+        .chat-item-content {
+            flex-grow: 1;
+            overflow: hidden;
+        }
+        
+        .chat-item-title {
+            font-weight: 600;
+            color: #e0e0e0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            font-size: 0.96rem;
+        }
+        
+        .chat-item-preview {
+            font-size: 0.89rem;
+            color: #a0a0a0;
+            margin-top: 0.3rem;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        
+        .chat-item-time {
+            font-size: 0.75rem;
+            color: #707070;
+            white-space: nowrap;
+        }
+        
+        .chat-item-delete {
+            background: none;
+            border: none;
+            color: #a0a0a0;
+            cursor: pointer;
+            font-size: 0.9rem;
+            padding: 0.2rem;
+            opacity: 0;
+            transition: opacity 0.3s ease, color 0.3s ease;
+        }
+        
+        .chat-item:hover .chat-item-delete {
+            opacity: 1;
+        }
+        
+        .chat-item-delete:hover {
+            color: #e94560;
+        }
+        
+        .sidebar-footer {
+            border-top: 1px solid #0f3460;
+            padding-top: 1rem;
+            display: flex;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
+        
+        .sidebar-footer button {
+            flex: 1;
+            background-color: #2a2a4a;
+            color: #e0e0e0;
+            border: 1px solid #0f3460;
+            border-radius: 0.6rem;
+            padding: 0.6rem;
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: background-color 0.3s ease, border-color 0.3s ease;
+            min-width: 100px;
+        }
+        
+        .sidebar-footer button:hover {
+            background-color: #16213e;
+            border-color: #e94560;
+            color: #e94560;
+        }
+        
+        .main-content {
+            flex-grow: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        
+        .vivi-container {
+            background-color: #2a2a4a;
+            border-radius: 1.5rem;
+            padding: 2.5rem;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            max-width: 900px;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+            max-height: 95vh;
+        }
+        .chat-history {
+            flex-grow: 1;
+            overflow-y: auto;
+            padding-right: 0.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+        .message-wrapper {
+            display: flex;
+            align-items: flex-end;
+            gap: 0.5rem;
+        }
+        .user-message-wrapper {
+            justify-content: flex-end;
+        }
+        .vivi-message-wrapper {
+            justify-content: flex-start;
+        }
+        .message-bubble {
+            max-width: 85%;
+            padding: 0.8rem 1.2rem;
+            border-radius: 1.2rem;
+            line-height: 1.5;
+            word-wrap: break-word;
+            white-space: pre-wrap;
+            position: relative;
+        }
+        .user-message {
+            background-color: #0f3460;
+            border-bottom-right-radius: 0.3rem;
+        }
+        .vivi-message {
+            background-color: #16213e;
+            border-bottom-left-radius: 0.3rem;
+        }
+        .message-actions {
+            display: flex;
+            gap: 0.3rem;
+            margin-bottom: 0.2rem;
+            opacity: 0;
+            transition: opacity 0.2s ease-in-out;
+        }
+        .message-wrapper:hover .message-actions {
+            opacity: 1;
+        }
+        .message-actions button {
+            background: none;
+            border: none;
+            color: #e0e0e0;
+            cursor: pointer;
+            font-size: 0.8em;
+            padding: 0.2rem;
+            opacity: 0.7;
+            transition: opacity 0.2s ease;
+        }
+        .message-actions button:hover {
+            opacity: 1;
+            color: #e94560;
+        }
+        .copied-message {
+            position: absolute;
+            bottom: -25px;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: #e94560;
+            color: white;
+            padding: 0.3rem 0.6rem;
+            border-radius: 0.5rem;
+            font-size: 0.75rem;
+            opacity: 0;
+            transition: opacity 0.3s ease-in-out;
+            white-space: nowrap;
+            pointer-events: none;
+        }
+        .input-area {
+            display: flex;
+            gap: 0.8rem;
+            align-items: flex-end;
+        }
+        .input-area textarea {
+            flex-grow: 1;
+            background-color: #1a1a2e;
+            border: 1px solid #0f3460;
+            border-radius: 0.8rem;
+            padding: 0.8rem 1rem;
+            color: #e0e0e0;
+            resize: none;
+            min-height: 40px;
+            max-height: 150px;
+            overflow-y: auto;
+        }
+        .input-area button {
+            background-color: #e94560;
+            color: white;
+            border-radius: 0.8rem;
+            padding: 0.8rem 1.2rem;
+            font-weight: 600;
+            transition: background-color 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 40px;
+            min-height: 40px;
+            border: none;
+            cursor: pointer;
+        }
+        .input-area button:hover:not(:disabled) {
+            background-color: #b7384d;
+        }
+        .input-area button:disabled {
+            background-color: #554a55;
+            cursor: not-allowed;
+        }
+        .header {
+            text-align: center;
+            font-size: 2.2rem;
+            font-weight: 700;
+            color: #e94560;
+            margin-bottom: 1rem;
+            letter-spacing: 0.05em;
+        }
+        .logo-small {
+            width: 30px;
+            height: 30px;
+            margin-right: 8px;
+            vertical-align: middle;
+        }
+        .loading-indicator {
+            display: none;
+            text-align: center;
+            padding: 1rem;
+            color: #e94560;
+            font-weight: 600;
+        }
+        .message-bubble .generated-image,
+        .message-bubble .uploaded-media {
+            max-width: 100%;
+            height: auto;
+            display: block;
+            margin-top: 0.5rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+        }
+        .message-bubble .code-display {
+            background-color: #1a1a2e;
+            color: #00ff00;
+            padding: 0.75rem;
+            border-radius: 0.5rem;
+            margin-top: 0.5rem;
+            font-family: 'Fira Code', 'Consolas', 'monospace';
+            white-space: pre-wrap;
+            overflow-x: auto;
+            border: 1px solid #0f3460;
+        }
+        
+        /* Модальное окно */
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.7);
+            justify-content: center;
+            align-items: center;
+        }
+        
+        .modal-content {
+            background-color: #2a2a4a;
+            padding: 2rem;
+            border-radius: 1rem;
+            max-width: 400px;
+            width: 90%;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+        
+        .modal-header {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: #e94560;
+            margin-bottom: 1.5rem;
+            text-align: center;
+        }
+        
+        .modal-input {
+            width: 100%;
+            background-color: #1a1a2e;
+            border: 1px solid #0f3460;
+            border-radius: 0.5rem;
+            padding: 0.8rem;
+            color: #e0e0e0;
+            margin-bottom: 1rem;
+            box-sizing: border-box;
+        }
+        
+        .modal-button {
+            width: 100%;
+            background-color: #e94560;
+            color: white;
+            border: none;
+            border-radius: 0.5rem;
+            padding: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.3s ease;
+            margin-bottom: 0.5rem;
+        }
+        
+        .modal-button:hover {
+            background-color: #b7384d;
+        }
+        
+        .modal-button.secondary {
+            background-color: #2a2a4a;
+            border: 1px solid #0f3460;
+        }
+        
+        .modal-button.secondary:hover {
+            background-color: #16213e;
+            border-color: #e94560;
+        }
+        
+        .error-message {
+            color: #ff6b6b;
+            font-size: 0.85rem;
+            margin-top: 0.5rem;
+            text-align: center;
+        }
+        
+        .user-info {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem;
+            background-color: #2a2a4a;
+            border-radius: 0.5rem;
+            margin-bottom: 0.5rem;
+        }
+        
+        .user-info-text {
+            flex-grow: 1;
+            font-size: 0.9rem;
+            color: #e0e0e0;
+        }
+        
+        .logout-button {
+            background-color: #e94560;
+            color: white;
+            border: none;
+            border-radius: 0.4rem;
+            padding: 0.4rem 0.8rem;
+            font-size: 0.8rem;
+            cursor: pointer;
+            transition: background-color 0.3s ease;
+        }
+        
+        .logout-button:hover {
+            background-color: #b7384d;
+        }
+        
+        .support-button {
+            background-color: #4CAF50;
+            width: 100%;
+        }
+        
+        .support-button:hover {
+            background-color: #45a049;
+        }
+        
+        .support-badge {
+            background-color: #e94560;
+            color: white;
+            padding: 0.2rem 0.5rem;
+            border-radius: 0.3rem;
+            font-size: 0.75rem;
+            margin-left: 0.5rem;
+        }
+    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&display=swap" rel="stylesheet">
+    <meta name="google-site-verification" content="z59lu5MliPMq0PGc4FcEXsgqEAzU6HUcWEjNZTF8FzA" />
+</head>
+<body>
+    <div id="snow-container"></div>
+    <!-- Модальное окно авторизации -->
+    <div id="auth-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">Вход / Регистрация</div>
+            <input type="text" id="auth-username" class="modal-input" placeholder="Имя пользователя">
+            <input type="password" id="auth-password" class="modal-input" placeholder="Пароль">
+            <div id="auth-error" class="error-message"></div>
+            <button id="login-button" class="modal-button">Войти</button>
+            <button id="register-button" class="modal-button secondary">Зарегистрироваться</button>
+        </div>
+    </div>
+
+    <!-- Боковая панель с историей чатов -->
+    <div class="sidebar">
+        <div class="user-info" id="user-info" style="display: none;">
+            <div class="user-info-text" id="user-info-text"></div>
+            <button class="logout-button" id="logout-button">Выйти</button>
+        </div>
+        
+        <div class="sidebar-header">
+            <div class="sidebar-title">💬 Чаты</div>
+            <button class="sidebar-button" id="toggle-sidebar" title="Свернуть">
+                <i class="fas fa-chevron-left"></i>
+            </button>
+        </div>
+        
+        <div class="sidebar-search" style="display:flex;gap:0.5rem;align-items:center;">
+            <input id="chat-search-input" placeholder="Поиск в чате..." style="flex:1;padding:0.5rem;border-radius:0.6rem;border:1px solid #0f3460;background:#121225;color:#e0e0e0;">
+            <button id="search-clear-button" title="Очистить поиск" class="sidebar-button" style="font-size:1rem;">✖</button>
+        </div>
+        <div id="pinned-area" style="margin-top:0.75rem;">
+            <div style="font-size:0.85rem;color:#a0a0a0;margin-bottom:0.4rem;">📌 Закреплённые</div>
+            <div id="pinned-list"></div>
+        </div>
+        
+        <button class="new-chat-button" id="new-chat-button">
+            <i class="fas fa-plus"></i> Новый чат
+        </button>
+        
+        <div class="chat-list" id="chat-list"></div>
+        
+        <div class="sidebar-footer">
+            <button id="support-button" class="support-button" style="flex: 1 1 100%;">
+                <i class="fas fa-headset"></i> Тех. поддержка
+            </button>
+            <button id="export-current-button" title="Экспорт текущего чата">
+                <i class="fas fa-file-export"></i> Экспорт чата
+            </button>
+            <button id="rename-chat-button" title="Переименовать чат">
+                <i class="fas fa-edit"></i> Переименовать
+            </button>
+            <button id="clear-history-button" title="Очистить историю">
+                <i class="fas fa-trash"></i> Очистить
+            </button>
+        </div>
+    </div>
+
+    <!-- Основной чат -->
+    <div class="main-content">
+        <div class="vivi-container">
+            <div class="header">
+                <img src="/images/Vivi.jpg" alt="Логотип Виви" class="logo-small">
+                Виви (V4.5unit)
+            </div>
+
+            <div class="chat-history" id="chat-history">
+                <div class="message-wrapper vivi-message-wrapper">
+                    <div class="message-bubble vivi-message">Привет! Я Виви, ваш ИИ-компаньон. Чем могу помочь? Кстати, скоро новый год! Поздравляю тебя! 🥳😊</div>
+                </div>
+            </div>
+
+            <div class="loading-indicator" id="loading-indicator">
+                Виви думает... 🤔
+            </div>
+
+            <div class="input-area">
+                <textarea
+                    id="user-input"
+                    placeholder="Напишите сообщение Виви..."
+                    rows="1"
+                ></textarea>
+                <button id="attach-button" title="Прикрепить файл">
+                    <i class="fas fa-paperclip"></i>
+                </button>
+                <input type="file" id="hidden-file-input" style="display: none;">
+                <button id="send-button" title="Отправить сообщение">
+                    <i class="fas fa-paper-plane"></i>
+                </button>
+                <button id="speak-last-button" disabled title="Озвучить последний ответ">
+                    <i class="fas fa-volume-up"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+    <script>
+// URL бэкенда Виви
+const VIVI_BACKEND_URL = "https://lana-hylozoic-malena.ngrok-free.dev";
+
+// Глобальные переменные
+let allChats = {};
+let chatHistoryArray = [];
+let currentChatId = null;
+let messageCounter = 0;
+let lastViviResponseText = '';
+let messagesById = {};
+let currentUser = null;
+let isSupportMode = false;
+let allUsers = {};
+let supportMessages = [];
+
+// Элементы DOM
+let chatHistory, userInput, sendButton, loadingIndicator, speakLastButton;
+let attachButton, hiddenFileInput, chatList, newChatButton, clearHistoryButton;
+let authModal, authUsername, authPassword, authError, loginButton, registerButton;
+let userInfo, userInfoText, logoutButton, supportButton;
+
+// Инициализация после загрузки DOM
+document.addEventListener('DOMContentLoaded', async () => {
+    // Получаем элементы DOM
+    chatHistory = document.getElementById('chat-history');
+    userInput = document.getElementById('user-input');
+    sendButton = document.getElementById('send-button');
+    loadingIndicator = document.getElementById('loading-indicator');
+    speakLastButton = document.getElementById('speak-last-button');
+    attachButton = document.getElementById('attach-button');
+    hiddenFileInput = document.getElementById('hidden-file-input');
+    chatList = document.getElementById('chat-list');
+    newChatButton = document.getElementById('new-chat-button');
+    clearHistoryButton = document.getElementById('clear-history-button');
+    
+    authModal = document.getElementById('auth-modal');
+    authUsername = document.getElementById('auth-username');
+    authPassword = document.getElementById('auth-password');
+    authError = document.getElementById('auth-error');
+    loginButton = document.getElementById('login-button');
+    registerButton = document.getElementById('register-button');
+    
+    userInfo = document.getElementById('user-info');
+    userInfoText = document.getElementById('user-info-text');
+    logoutButton = document.getElementById('logout-button');
+    supportButton = document.getElementById('support-button');
+    
+    // Привязка обработчиков
+    newChatButton.addEventListener('click', createNewChat);
+    clearHistoryButton.addEventListener('click', () => {
+        if (confirm('Очистить всю историю чатов? Это действие нельзя отменить.')) {
+            allChats = {};
+            saveChatsToLocalStorage();
+            createNewChat();
+        }
+    });
+    
+    userInput.addEventListener('input', updateSendButtonState);
+    userInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            sendMessage();
+        }
+    });
+    
+    sendButton.addEventListener('click', sendMessage);
+    attachButton.addEventListener('click', () => hiddenFileInput.click());
+    
+    hiddenFileInput.addEventListener('change', async (event) => {
+        const file = event.target.files[0];
+        if (!file) return;
+        
+        addMessage('user', null, 'uploaded_file_url', URL.createObjectURL(file), file.name);
+        sendButton.disabled = true;
+        attachButton.disabled = true;
+        speakLastButton.disabled = true;
+        loadingIndicator.style.display = 'block';
+
+        const formData = new FormData();
+        formData.append('file', file);
+        try {
+            const response = await fetch(`${VIVI_BACKEND_URL}/uploadfile`, { method: 'POST', body: formData });
+            if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+            const result = await response.json();
+            if (result.file_url) {
+                if (result.file_type === 'image') addMessage('vivi', null, 'uploaded_image_url', result.file_url, result.filename);
+                else if (result.file_type === 'video') addMessage('vivi', null, 'uploaded_video_url', result.file_url, result.filename);
+                else addMessage('vivi', null, 'uploaded_file_url', result.file_url, result.filename);
+            }
+            hiddenFileInput.value = '';
+        } catch (error) {
+            console.error('Ошибка загрузки:', error);
+            addMessage('vivi', `Не удалось загрузить файл: ${error.message}.`);
+        } finally {
+            loadingIndicator.style.display = 'none';
+            updateSendButtonState();
+            speakLastButton.disabled = false;
+            attachButton.disabled = false;
+            chatHistory.scrollTop = chatHistory.scrollHeight;
+        }
+    });
+    
+    speakLastButton.addEventListener('click', () => {
+        if (lastViviResponseText) {
+            const utterance = new SpeechSynthesisUtterance(lastViviResponseText);
+            window.speechSynthesis.speak(utterance);
+        }
+    });
+    
+    const searchInput = document.getElementById('chat-search-input');
+    const searchClear = document.getElementById('search-clear-button');
+    const renameBtn = document.getElementById('rename-chat-button');
+    const exportCurrentBtn = document.getElementById('export-current-button');
+    
+    if (searchInput) {
+        searchInput.addEventListener('input', (e) => {
+            const q = e.target.value;
+            searchMessages(q);
+        });
+    }
+    if (searchClear) {
+        searchClear.addEventListener('click', () => {
+            const si = document.getElementById('chat-search-input');
+            if (si) { si.value = ''; searchMessages(''); }
+        });
+    }
+    if (renameBtn) renameBtn.addEventListener('click', renameCurrentChat);
+    if (exportCurrentBtn) exportCurrentBtn.addEventListener('click', exportCurrentChat);
+    
+    // Обработчики авторизации
+    loginButton.addEventListener('click', handleLogin);
+    registerButton.addEventListener('click', handleRegister);
+    logoutButton.addEventListener('click', handleLogout);
+    supportButton.addEventListener('click', openSupportChat);
+    
+    // Проверка сессии
+    checkSession();
+});
+
+// Функции авторизации (localStorage)
+function checkSession() {
+    loadUsersFromLocalStorage();
+    loadSupportMessagesFromLocalStorage();
+    
+    const savedUser = localStorage.getItem('vivi_current_user');
+    
+    if (savedUser) {
+        try {
+            currentUser = JSON.parse(savedUser);
+            showMainInterface();
+            loadChatsFromLocalStorage();
+            const chatIds = Object.keys(allChats || {});
+            if (chatIds.length > 0) {
+                const sorted = chatIds.sort((a,b) => (allChats[b].timestamp || 0) - (allChats[a].timestamp || 0));
+                loadChat(sorted[0]);
+            } else {
+                createNewChat();
+            }
+            renderChatList();
+            updateSendButtonState();
+            renderPinned();
+        } catch (e) {
+            console.error('Ошибка загрузки пользователя:', e);
+            showAuthModal();
+        }
+    } else {
+        showAuthModal();
+    }
+}
+
+function showAuthModal() {
+    authModal.style.display = 'flex';
+    userInfo.style.display = 'none';
+}
+
+function showMainInterface() {
+    authModal.style.display = 'none';
+    userInfo.style.display = 'flex';
+    
+    const username = currentUser.username;
+    userInfoText.textContent = `👤 ${username}`;
+    
+    // Проверяем, является ли пользователь администратором техподдержки
+    if (username === 'Privet53') {
+        userInfoText.innerHTML += '<span class="support-badge">ADMIN</span>';
+    }
+    if (username == 'ERKEBULAN') {
+        userInfoText.innerHTML += '<span class="support-badge">ADMIN 2</span>';
+    }
+    if (username == 'ДИДИБЛАД') {
+        userInfoText.innerHTML += '<span class="support-badge">ADMIN 3</span>';
+    }
+        if (username == '1234') {
+        userInfoText.innerHTML += '<span class="support-badge">ADMIN 4</span>';
+    }
+        if (username == 'Мерей') {
+        userInfoText.innerHTML += '<span class="support-badge">ADMIN 5</span>';
+    }
+}
+
+function handleLogin() {
+    const username = authUsername.value.trim();
+    const password = authPassword.value.trim();
+    
+    if (!username || !password) {
+        authError.textContent = 'Заполните все поля';
+        return;
+    }
+    
+    authError.textContent = '';
+    
+    // Проверяем существование пользователя
+    if (!allUsers[username]) {
+        authError.textContent = 'Пользователь не найден';
+        return;
+    }
+    
+    // Проверяем пароль
+    if (allUsers[username].password !== password) {
+        authError.textContent = 'Неверный пароль';
+        return;
+    }
+    
+    currentUser = {
+        id: allUsers[username].id,
+        username: username
+    };
+    
+    localStorage.setItem('vivi_current_user', JSON.stringify(currentUser));
+    
+    showMainInterface();
+    loadChatsFromLocalStorage();
+    createNewChat();
+    renderChatList();
+}
+
+function handleRegister() {
+    const username = authUsername.value.trim();
+    const password = authPassword.value.trim();
+    
+    if (!username || !password) {
+        authError.textContent = 'Заполните все поля';
+        return;
+    }
+    
+    if (password.length < 6) {
+        authError.textContent = 'Пароль должен быть не менее 6 символов';
+        return;
+    }
+    
+    authError.textContent = '';
+    
+    // Проверяем, существует ли уже такой username
+    if (allUsers[username]) {
+        authError.textContent = 'Это имя пользователя уже занято';
+        return;
+    }
+    
+    // Создаем нового пользователя
+    const userId = 'user_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+    
+    allUsers[username] = {
+        id: userId,
+        username: username,
+        password: password,
+        createdAt: Date.now()
+    };
+    
+    saveUsersToLocalStorage();
+    
+    currentUser = {
+        id: userId,
+        username: username
+    };
+    
+    localStorage.setItem('vivi_current_user', JSON.stringify(currentUser));
+    
+    showMainInterface();
+    createNewChat();
+    renderChatList();
+}
+
+function handleLogout() {
+    localStorage.removeItem('vivi_current_user');
+    currentUser = null;
+    allChats = {};
+    chatHistoryArray = [];
+    currentChatId = null;
+    isSupportMode = false;
+    showAuthModal();
+    authUsername.value = '';
+    authPassword.value = '';
+    authError.textContent = '';
+}
+
+function loadUsersFromLocalStorage() {
+    const saved = localStorage.getItem('vivi_all_users');
+    if (saved) {
+        try {
+            allUsers = JSON.parse(saved);
+        } catch (e) {
+            console.error('Ошибка загрузки пользователей:', e);
+            allUsers = {};
+        }
+    }
+}
+
+function saveUsersToLocalStorage() {
+    localStorage.setItem('vivi_all_users', JSON.stringify(allUsers));
+}
+
+function loadSupportMessagesFromLocalStorage() {
+    const saved = localStorage.getItem('vivi_support_messages');
+    if (saved) {
+        try {
+            supportMessages = JSON.parse(saved);
+        } catch (e) {
+            console.error('Ошибка загрузки сообщений поддержки:', e);
+            supportMessages = [];
+        }
+    }
+}
+
+function saveSupportMessagesToLocalStorage() {
+    localStorage.setItem('vivi_support_messages', JSON.stringify(supportMessages));
+}
+
+// Функция открытия чата техподдержки
+function openSupportChat() {
+    if (!currentUser) return;
+    
+    isSupportMode = true;
+    currentChatId = 'support_chat';
+    chatHistoryArray = [];
+    messageCounter = 0;
+    lastViviResponseText = '';
+    
+    chatHistory.innerHTML = '';
+    userInput.value = '';
+    
+    const username = currentUser.username;
+    
+    // Если пользователь - Privet_53, показываем все сообщения техподдержки
+    if (username === 'Privet_53') {
+        addMessage('vivi', 'Добро пожаловать в панель администратора техподдержки! Здесь отображаются все сообщения пользователей.');
+        
+        if (supportMessages.length > 0) {
+            supportMessages.forEach(msg => {
+                const senderName = msg.username;
+                const role = msg.isAdmin ? 'vivi' : 'user';
+                const content = `[${senderName}]: ${msg.message}`;
+                addMessage(role, content);
+            });
+        } else {
+            addMessage('vivi', 'Пока нет сообщений от пользователей.');
+        }
+    } else {
+        // Обычный пользователь видит только свои сообщения
+        addMessage('vivi', 'Добро пожаловать в техническую поддержку! Опишите вашу проблему, и мы постараемся помочь.');
+        
+        const userMessages = supportMessages.filter(msg => msg.userId === currentUser.id);
+        
+        if (userMessages.length > 0) {
+            userMessages.forEach(msg => {
+                const role = msg.isAdmin ? 'vivi' : 'user';
+                addMessage(role, msg.message);
+            });
+        }
+    }
+    
+    updateSendButtonState();
+}
+
+// Функции управления чатами
+function generateChatId() {
+    return 'chat_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+}
+
+function createNewChat() {
+    if (isSupportMode) {
+        isSupportMode = false;
+    }
+    
+    currentChatId = generateChatId();
+    chatHistoryArray = [
+        { role: "vivi", content: "Привет! Я Виви, ваш ИИ-компаньон. Чем могу помочь? Кстати, скоро новый год! Поздравляю тебя! 🥳😊" }
+    ];
+    allChats[currentChatId] = {
+        messages: [...chatHistoryArray],
+        title: 'Новый чат',
+        timestamp: new Date().getTime()
+    };
+    messageCounter = 0;
+    lastViviResponseText = '';
+    
+    chatHistory.innerHTML = '';
+    userInput.value = '';
+    addMessage('vivi', "Привет! Я Виви, ваш ИИ-компаньон. Чем могу помочь? Кстати, скоро новый год! Поздравляю тебя! 🥳😊");
+    
+    saveChatsToLocalStorage();
+    renderChatList();
+    updateSendButtonState();
+}
+
+function loadChat(chatId) {
+    if (!allChats[chatId]) return;
+    
+    isSupportMode = false;
+    currentChatId = chatId;
+    const chat = allChats[chatId];
+    chatHistoryArray = [...chat.messages];
+    messageCounter = 0;
+    lastViviResponseText = '';
+    
+    chatHistory.innerHTML = '';
+    chatHistoryArray.forEach(msg => {
+        addMessage(msg.role, msg.content);
+    });
+    
+    userInput.value = '';
+    updateSendButtonState();
+    renderChatList();
+    renderPinned();
+}
+
+function deleteChat(chatId, event) {
+    event.stopPropagation();
+    if (confirm('Удалить этот чат?')) {
+        delete allChats[chatId];
+        saveChatsToLocalStorage();
+        
+        if (currentChatId === chatId) {
+            createNewChat();
+        } else {
+            renderChatList();
+        }
+    }
+}
+
+function renderChatList() {
+    chatList.innerHTML = '';
+    
+    const sortedChats = Object.entries(allChats)
+        .sort((a, b) => b[1].timestamp - a[1].timestamp);
+    
+    sortedChats.forEach(([chatId, chat]) => {
+        const chatItem = document.createElement('div');
+        chatItem.classList.add('chat-item');
+        if (chatId === currentChatId && !isSupportMode) {
+            chatItem.classList.add('active');
+        }
+        
+        const preview = chat.messages.find(m => m.role === 'user')?.content || 'Пустой чат';
+        const date = new Date(chat.timestamp);
+        const timeStr = date.toLocaleDateString('ru-RU') + ' ' + date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+        
+        chatItem.innerHTML = `
+            <div class="chat-item-content">
+                <div class="chat-item-title">${chat.title}</div>
+                <div class="chat-item-preview">${preview.substring(0, 50)}...</div>
+            </div>
+            <div class="chat-item-time">${timeStr}</div>
+            <button class="chat-item-delete" onclick="event.stopPropagation()">
+                <i class="fas fa-times"></i>
+            </button>
+        `;
+        
+        chatItem.addEventListener('click', () => loadChat(chatId));
+        chatItem.querySelector('.chat-item-delete').addEventListener('click', (e) => deleteChat(chatId, e));
+        
+        chatList.appendChild(chatItem);
+    });
+}
+
+function saveChatsToLocalStorage() {
+    if (!currentUser) return;
+    const storageKey = `vivi_chats_${currentUser.id}`;
+    localStorage.setItem(storageKey, JSON.stringify(allChats));
+    renderPinned();
+}
+
+function loadChatsFromLocalStorage() {
+    if (!currentUser) return;
+    const storageKey = `vivi_chats_${currentUser.id}`;
+    const saved = localStorage.getItem(storageKey);
+    if (saved) {
+        try {
+            allChats = JSON.parse(saved);
+        } catch (e) {
+            console.error('Ошибка загрузки чатов:', e);
+            allChats = {};
+        }
+    }
+}
+
+function pinMessage(messageId) {
+    if (!currentChatId || !allChats[currentChatId]) return;
+    const msg = messagesById[messageId];
+    if (!msg) return;
+    allChats[currentChatId].pinned = allChats[currentChatId].pinned || {};
+    if (allChats[currentChatId].pinned[messageId]) {
+        delete allChats[currentChatId].pinned[messageId];
+    } else {
+        allChats[currentChatId].pinned[messageId] = { content: msg.content, timestamp: msg.timestamp, sender: msg.sender };
+    }
+    saveChatsToLocalStorage();
+    renderPinned();
+    renderChatList();
+}
+
+function createSnowflake() {
+    const container = document.getElementById('snow-container');
+    if (!container) return;
+
+    const snowflake = document.createElement('div');
+    
+    // Выбираем случайный символ снежинки
+    const icons = ['❄', '❅', '❆', '•'];
+    snowflake.innerText = icons[Math.floor(Math.random() * icons.length)];
+    snowflake.classList.add('snowflake');
+
+    // Рандомные параметры для естественности
+    const startX = Math.random() * window.innerWidth;
+    const size = (Math.random() * 10 + 10) + 'px'; // Размер от 10 до 20px
+    const duration = (Math.random() * 3 + 4) + 's'; // Скорость падения от 4 до 7 сек
+    const opacity = Math.random() * 0.7 + 0.3; // Прозрачность
+
+    // Применяем стили
+    snowflake.style.left = startX + 'px';
+    snowflake.style.fontSize = size;
+    snowflake.style.animationDuration = duration;
+    snowflake.style.opacity = opacity;
+
+    container.appendChild(snowflake);
+
+    // Удаляем элемент после завершения анимации, чтобы не перегружать память
+    setTimeout(() => {
+      snowflake.remove();
+    }, parseFloat(duration) * 1000);
+  }
+
+  // Запускаем цикл создания снежинок
+  // 150ms — оптимальный интервал для густого, но легкого снега
+  setInterval(createSnowflake, 150);
+
+  // Обработка изменения размера окна, чтобы снег всегда был по всей ширине
+  window.addEventListener('resize', () => {
+    const container = document.getElementById('snow-container');
+    if (container) {
+      // Можно добавить логику очистки при резком ресайзе, если нужно
+    }
+});
+
+function renderPinned() {
+    const pinnedList = document.getElementById('pinned-list');
+    if (!pinnedList) return;
+    pinnedList.innerHTML = '';
+    if (!currentChatId || !allChats[currentChatId] || isSupportMode) return;
+    const pinned = allChats[currentChatId].pinned || {};
+    const ids = Object.keys(pinned);
+    if (ids.length === 0) {
+        pinnedList.innerHTML = '<div style="font-size:0.85rem;color:#707070;">Нет закреплённых сообщений</div>';
+        return;
+    }
+    ids.forEach(id => {
+        const p = pinned[id];
+        const el = document.createElement('div');
+        el.style.display = 'flex';
+        el.style.justifyContent = 'space-between';
+        el.style.alignItems = 'center';
+        el.style.gap = '0.5rem';
+        el.style.padding = '0.4rem';
+        el.style.borderRadius = '0.5rem';
+        el.style.background = '#121226';
+        el.style.marginBottom = '0.35rem';
+        const txt = document.createElement('div');
+        txt.style.fontSize = '0.85rem';
+        txt.style.color = '#e0e0e0';
+        txt.textContent = (p.sender === 'user' ? 'Вы: ' : 'Виви: ') + (p.content?.substring(0, 80) || '');
+        const btn = document.createElement('button');
+        btn.className = 'sidebar-button';
+        btn.innerHTML = '<i class="fas fa-thumbtack"></i>';
+        btn.title = 'Открепить';
+        btn.onclick = (e)=>{ e.stopPropagation(); pinMessage(id); };
+        el.appendChild(txt);
+        el.appendChild(btn);
+        pinnedList.appendChild(el);
+    });
+}
+
+function searchMessages(query) {
+    const q = String(query || '').trim().toLowerCase();
+    const chatHistoryEl = document.getElementById('chat-history');
+    if (!chatHistoryEl) return;
+    chatHistoryEl.innerHTML = '';
+    if (!q) {
+        chatHistoryArray.forEach(msg => addMessage(msg.role, msg.content, msg.type || 'text', msg.fileData || null, msg.filename || null));
+        return;
+    }
+    chatHistoryArray.forEach(msg => {
+        if ((msg.content && msg.content.toLowerCase().includes(q)) || (msg.fileData && String(msg.fileData).toLowerCase().includes(q))) {
+            addMessage(msg.role, msg.content, msg.type || 'text', msg.fileData || null, msg.filename || null);
+        }
+    });
+}
+
+function renameCurrentChat() {
+    if (!currentChatId || !allChats[currentChatId] || isSupportMode) return;
+    const newTitle = prompt('Введите новое название чата:', allChats[currentChatId].title || '');
+    if (newTitle && newTitle.trim()) {
+        allChats[currentChatId].title = newTitle.trim().substring(0, 80);
+        saveChatsToLocalStorage();
+        renderChatList();
+    }
+}
+
+function exportCurrentChat() {
+    if (!currentChatId || !allChats[currentChatId]) return alert('Нет текущего чата для экспорта.');
+    const chat = allChats[currentChatId];
+    const dataStr = JSON.stringify({ id: currentChatId, ...chat }, null, 2);
+    const blob = new Blob([dataStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `vivi_chat_${currentChatId}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+}
+
+function addMessage(sender, content, type = 'text', fileData = null, filename = null) {
+    messageCounter++;
+    const messageId = 'm_' + Date.now() + '_' + Math.random().toString(36).substr(2,6);
+    messagesById[messageId] = { sender, content, type, fileData, filename, timestamp: Date.now() };
+
+    const messageWrapper = document.createElement('div');
+    messageWrapper.classList.add('message-wrapper');
+    messageWrapper.classList.add(sender === 'user' ? 'user-message-wrapper' : 'vivi-message-wrapper');
+    messageWrapper.dataset.messageId = messageCounter;
+    messageWrapper.dataset.msgid = messageId;
+
+    const messageElement = document.createElement('div');
+    messageElement.classList.add('message-bubble');
+    messageElement.classList.add(sender === 'user' ? 'user-message' : 'vivi-message');
+
+    if (content && typeof content === 'string') {
+        if (type === 'text') {
+            messageElement.textContent = content;
+        } else {
+            const textSpan = document.createElement('span');
+            textSpan.textContent = content;
+            messageElement.appendChild(textSpan);
+            messageElement.appendChild(document.createElement('br'));
+        }
+    }
+
+    if (type === 'image_data' || type === 'gif_data') {
+        const img = document.createElement('img');
+        img.src = `data:image/${type === 'image_data' ? 'png' : 'gif'};base64,${fileData}`;
+        img.alt = 'Сгенерированное изображение/GIF';
+        img.classList.add('generated-image');
+        messageElement.appendChild(img);
+        lastViviResponseText = content || `Я сгенерировала ${type === 'image_data' ? 'изображение' : 'GIF-анимацию'}.`;
+    } else if (type === 'code') {
+        if (content && typeof content === 'string') {
+        } else {
+            const defaultTextSpan = document.createElement('span');
+            defaultTextSpan.textContent = 'Вот код, который я сгенерировала:';
+            messageElement.appendChild(defaultTextSpan);
+            messageElement.appendChild(document.createElement('br'));
+        }
+        
+        const codeBlock = document.createElement('pre');
+        const codeElement = document.createElement('code');
+        codeElement.textContent = fileData;
+        codeBlock.classList.add('code-display');
+        codeBlock.appendChild(codeElement);
+        messageElement.appendChild(codeBlock);
+        lastViviResponseText = content || 'Я сгенерировала код.';
+    } else if (type === 'uploaded_image_url' || type === 'uploaded_video_url' || type === 'uploaded_file_url') {
+        if (!content || typeof content !== 'string') {
+            const defaultTextSpan = document.createElement('span');
+            defaultTextSpan.textContent = `Я получила ${filename || (type === 'uploaded_image_url' ? 'изображение' : type === 'uploaded_video_url' ? 'видео' : 'файл')}: `;
+            messageElement.appendChild(defaultTextSpan);
+            messageElement.appendChild(document.createElement('br'));
+        }
+        if (type === 'uploaded_image_url') {
+            const img = document.createElement('img');
+            img.src = fileData;
+            img.alt = filename || 'Загруженное изображение';
+            img.classList.add('uploaded-media');
+            messageElement.appendChild(img);
+        } else if (type === 'uploaded_video_url') {
+            const video = document.createElement('video');
+            video.src = fileData;
+            video.controls = true;
+            video.classList.add('uploaded-media');
+            messageElement.appendChild(video);
+        } else {
+            const link = document.createElement('a');
+            link.href = fileData;
+            link.target = "_blank";
+            link.textContent = filename || 'файл';
+            link.style.color = '#87CEEB';
+            link.style.textDecoration = 'underline';
+            messageElement.appendChild(link);
+        }
+        lastViviResponseText = `Я получила ${filename || 'файл'}.`;
+    } else {
+        if (sender === 'vivi') {
+            lastViviResponseText = content;
+        }
+    }
+
+    const actionsDiv = document.createElement('div');
+    actionsDiv.classList.add('message-actions');
+
+    if (sender === 'user') {
+        const editButton = document.createElement('button');
+        editButton.innerHTML = '<i class="fas fa-edit"></i>';
+        editButton.title = 'Редактировать сообщение';
+        editButton.onclick = () => editMessage(messageWrapper.dataset.messageId, content);
+        actionsDiv.appendChild(editButton);
+    } else {
+        const copyButton = document.createElement('button');
+        copyButton.innerHTML = '<i class="fas fa-copy"></i>';
+        copyButton.title = 'Копировать ответ';
+        copyButton.onclick = () => copyMessage(content, messageElement);
+        actionsDiv.appendChild(copyButton);
+    }
+
+    if (!isSupportMode) {
+        const pinButton = document.createElement('button');
+        pinButton.innerHTML = '<i class="fas fa-thumbtack"></i>';
+        pinButton.title = 'Закрепить/Открепить';
+        pinButton.onclick = (e) => { e.stopPropagation(); pinMessage(messageId); };
+        actionsDiv.appendChild(pinButton);
+    }
+
+    messageWrapper.appendChild(messageElement);
+    messageWrapper.appendChild(actionsDiv);
+    chatHistory.appendChild(messageWrapper);
+    chatHistory.scrollTop = chatHistory.scrollHeight;
+}
+
+function editMessage(messageId, originalContent) {
+    userInput.value = originalContent;
+    userInput.focus();
+    userInput.style.height = 'auto';
+    userInput.style.height = (userInput.scrollHeight) + 'px';
+    updateSendButtonState();
+}
+
+function copyMessage(content, messageElement) {
+    if (!navigator.clipboard) {
+        console.error('API Clipboard не поддерживается. Использование document.execCommand.');
+        const textArea = document.createElement('textarea');
+        textArea.value = content;
+        textArea.style.position = 'fixed';
+        textArea.style.left = '-999999px';
+        document.body.appendChild(textArea);
+        textArea.focus();
+        textArea.select();
+        try {
+            document.execCommand('copy');
+        } catch (err) {
+            console.error('Не удалось скопировать текст: ', err);
+        }
+        document.body.removeChild(textArea);
+        return;
+    }
+
+    navigator.clipboard.writeText(content).then(() => {
+        const copiedIndicator = document.createElement('div');
+        copiedIndicator.classList.add('copied-message');
+        copiedIndicator.textContent = 'Скопировано!';
+        messageElement.appendChild(copiedIndicator);
+        setTimeout(() => {
+            copiedIndicator.style.opacity = '1';
+        }, 10);
+        setTimeout(() => {
+            copiedIndicator.style.opacity = '0';
+            copiedIndicator.addEventListener('transitionend', () => copiedIndicator.remove());
+        }, 1500);
+    }).catch(err => {
+        console.error('Не удалось скопировать текст: ', err);
+    });
+}
+
+async function sendMessage() {
+    const userText = userInput.value.trim();
+    if (!userText) return;
+
+    addMessage('user', userText);
+
+    if (isSupportMode) {
+        // Сохраняем сообщение в localStorage техподдержки
+        const username = currentUser.username;
+        const isAdmin = username === 'Privet_53';
+        
+        const newMessage = {
+            id: 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9),
+            userId: currentUser.id,
+            username: username,
+            message: userText,
+            isAdmin: isAdmin,
+            timestamp: Date.now()
+        };
+        
+        supportMessages.push(newMessage);
+        saveSupportMessagesToLocalStorage();
+        
+        if (isAdmin) {
+            addMessage('vivi', 'Ваше сообщение отправлено пользователям.');
+        } else {
+            addMessage('vivi', 'Ваше сообщение получено. Администратор техподдержки ответит вам в ближайшее время.');
+        }
+        
+        userInput.value = '';
+        updateSendButtonState();
+        chatHistory.scrollTop = chatHistory.scrollHeight;
+        return;
+    }
+
+    chatHistoryArray.push({ role: "user", content: userText });
+
+    userInput.value = '';
+    userInput.style.height = 'auto';
+    updateSendButtonState();
+    sendButton.disabled = true;
+    attachButton.disabled = true;
+    speakLastButton.disabled = true;
+    loadingIndicator.style.display = 'block';
+
+    try {
+        const payload = {
+            user_prompt: userText,
+            chat_history: chatHistoryArray
+        };
+
+        const response = await fetch(`${VIVI_BACKEND_URL}/chat`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+
+        const result = await response.json();
+
+        const responseText = result.response ? result.response.trim() : '';
+        const fileUrl = result.file_url;
+        let fileData = result.file_data || result.data;
+        let fileType = result.file_type || result.type;
+
+        // Поддержка нового формата от G3unit (result.image — data:image/gif;base64,...)
+        if (result.image && result.source === "IMAGE_GENERATION") {
+            fileData = result.image.replace(/^data:image\/(png|gif|jpeg);base64,/, '');
+            fileType = result.image.includes('gif') ? 'gif_data' : 'image_data';
+        }
+
+        if (responseText) {
+            if (fileUrl) {
+                addMessage('vivi', responseText, fileType || 'uploaded_image_url', fileUrl, result.filename);
+            } else if (fileData) {
+                addMessage('vivi', responseText, fileType || 'gif_data', fileData, result.filename);
+            } else {
+                addMessage('vivi', responseText, 'text');
+            }
+        } else if (fileUrl) {
+            addMessage('vivi', null, fileType || 'uploaded_image_url', fileUrl, result.filename);
+        } else if (fileData) {
+            // Случай, когда есть только картинка без текста (редко, но на всякий)
+            addMessage('vivi', "Я сгенерировала изображение для тебя! 😊", fileType || 'gif_data', fileData, result.filename);
+        } else {
+            addMessage('vivi', "Извините, я не смогла сгенерировать ответ. Попробуйте еще раз.", 'text');
+        }
+
+        chatHistoryArray.push({ role: "vivi", content: responseText });
+        
+        if (currentChatId && allChats[currentChatId]) {
+            allChats[currentChatId].messages = chatHistoryArray;
+            
+            if (allChats[currentChatId].title === 'Новый чат') {
+                const firstUserMsg = chatHistoryArray.find(m => m.role === 'user');
+                if (firstUserMsg) {
+                    allChats[currentChatId].title = firstUserMsg.content.substring(0, 40);
+                }
+            }
+            
+            saveChatsToLocalStorage();
+            renderChatList();
+        }
+    } catch (error) {
+        console.error('Ошибка:', error);
+        addMessage('vivi', `Не удалось получить ответ: ${error.message}.`);
+    } finally {
+        loadingIndicator.style.display = 'none';
+        updateSendButtonState();
+        speakLastButton.disabled = false;
+        attachButton.disabled = false;
+        chatHistory.scrollTop = chatHistory.scrollHeight;
+    }
+}
+
+function updateSendButtonState() {
+    const userText = userInput.value.trim();
+    sendButton.disabled = userText === '';
+}
+    </script>
+</body>
+</html>
