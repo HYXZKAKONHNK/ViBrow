@@ -20,3 +20,6 @@ Generational GC
 Computed Goto  
 Tail-Call Dispatch  
 Поддержка ES2018  
+
+Обзоры от ИИ (субьективные!!!)
+![Claude](resourses/claude_bench.png)
