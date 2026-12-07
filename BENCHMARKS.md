@@ -26,3 +26,5 @@ Tail-Call Dispatch
 ![Claude](resourses/claude_bench.png)
 ![Claude2](resourses/claude_bench2.png)
 ![Qwen](resourses/qwen_bench.png)
+![GPT](resourses/gpt_bench.jpg)
+![Gemini](resourses/gemini_bench.jpg)
